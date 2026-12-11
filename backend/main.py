@@ -412,7 +412,7 @@ def _active_portfolio_dir() -> Path:
 
 @app.get("/farmers/{farmer_id}/images", tags=["Farmers"])
 def get_farmer_claim_images(farmer_id: str):
-    """List uploaded claim evidence images associated with an active portfolio farmer."""
+    """List uploaded claim evidence and risk-banded crop-health showcase samples."""
     dataset_dir = _active_portfolio_dir()
     claims_path = dataset_dir / "claims.csv"
     manifest_path = dataset_dir / "image_manifest.csv"
@@ -439,8 +439,55 @@ def get_farmer_claim_images(farmer_id: str):
                 "claim_id": claim_id,
                 "crop_type": str(claim.get("crop_type", "")),
                 "image_url": f"/farmers/{farmer_id}/images/{claim_id}",
+                "source": "uploaded_claim_image",
             })
-    return {"farmer_id": farmer_id, "images": images}
+
+    farmer_scores = [
+        float(claim.get("risk_score", 0.0))
+        for claim in MOCK_CLAIMS_RAW
+        if str(claim.get("farmer_id", "")) == farmer_id
+    ]
+    average_risk = sum(farmer_scores) / len(farmer_scores) if farmer_scores else None
+    risk_tier = "investigate" if average_risk is not None and average_risk >= 70 else (
+        "review" if average_risk is not None and average_risk >= 40 else "safe"
+    )
+    showcase_assigned = False
+    results_path = DATASET_UPLOAD_ROOT / "cv_health_demo" / "results.json"
+    if average_risk is not None and results_path.is_file():
+        try:
+            with results_path.open("r", encoding="utf-8") as handle:
+                examples = json.load(handle).get("examples", [])
+        except (OSError, json.JSONDecodeError):
+            examples = []
+        # The requested showcase mapping is intentionally inverse: lower-risk
+        # claim portfolios receive affected crop samples; investigate-tier
+        # portfolios receive healthy samples. This is a demo assignment, not a
+        # relationship inferred by either model.
+        target_status = "Healthy" if average_risk >= 70 else "Disease or pest detected"
+        eligible = [example for example in examples if example.get("status") == target_status]
+        if eligible:
+            sample_index = sum((index + 1) * ord(char) for index, char in enumerate(farmer_id)) % len(eligible)
+            example = eligible[sample_index]
+            images.append({
+                "claim_id": None,
+                "crop_type": example.get("crop", "Crop"),
+                "image_url": f"/cv-health/demo/images/{example.get('image_name', '')}",
+                "source": "risk_banded_showcase_sample",
+                "status": example.get("status"),
+                "condition": example.get("condition"),
+                "confidence": example.get("confidence"),
+                "risk_score": round(average_risk, 1),
+                "risk_tier": risk_tier,
+            })
+            showcase_assigned = True
+
+    return {
+        "farmer_id": farmer_id,
+        "risk_score": round(average_risk, 1) if average_risk is not None else None,
+        "risk_tier": risk_tier,
+        "showcase_image_assigned": showcase_assigned,
+        "images": images,
+    }
 
 
 @app.get("/farmers/{farmer_id}/images/{claim_id}", tags=["Farmers"])

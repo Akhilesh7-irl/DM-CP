@@ -12,12 +12,23 @@ import {
   Eye,
   Loader2,
   Image as ImageIcon,
+  Pin as PinIcon,
   X,
 } from 'lucide-react';
 
 const API_BASE_URL = import.meta.env.VITE_API_BASE_URL || 'http://localhost:8000';
 
-type FarmerEvidenceImage = { claim_id: string; crop_type: string; image_url: string };
+type FarmerEvidenceImage = {
+  claim_id: string | null;
+  crop_type: string;
+  image_url: string;
+  source: 'uploaded_claim_image' | 'risk_banded_showcase_sample';
+  status?: string;
+  condition?: string;
+  confidence?: number;
+  risk_score?: number;
+  risk_tier?: string;
+};
 
 /**
  * Deterministic string hash for position seeding (no Math.random)
@@ -122,6 +133,13 @@ export function NetworkGraphPanel({
   const [farmerImages, setFarmerImages] = useState<FarmerEvidenceImage[]>([]);
   const [farmerImagesLoading, setFarmerImagesLoading] = useState(false);
   const [farmerImagesError, setFarmerImagesError] = useState('');
+  const [pinnedFarmerIds, setPinnedFarmerIds] = useState<string[]>(() => {
+    try {
+      return JSON.parse(localStorage.getItem('agriguard-pinned-farmers') || '[]');
+    } catch {
+      return [];
+    }
+  });
 
   // Viewport zoom & pan
   const [showAnomalousOnly, setShowAnomalousOnly] = useState(false);
@@ -178,6 +196,16 @@ export function NetworkGraphPanel({
   const selectedFarmer = selectedFarmerClaims[0]?.metadata;
 
   useEffect(() => {
+    localStorage.setItem('agriguard-pinned-farmers', JSON.stringify(pinnedFarmerIds));
+  }, [pinnedFarmerIds]);
+
+  const toggleFarmerPin = (farmerId: string) => {
+    setPinnedFarmerIds((current) => current.includes(farmerId)
+      ? current.filter((id) => id !== farmerId)
+      : [...current, farmerId]);
+  };
+
+  useEffect(() => {
     if (!selectedFarmerId) return;
     let cancelled = false;
     setFarmerImagesLoading(true);
@@ -187,9 +215,16 @@ export function NetworkGraphPanel({
       .then(async (response) => {
         const body = await response.json();
         if (!response.ok) throw new Error(body.detail || `Could not load farmer images (${response.status}).`);
-        return body as { images: FarmerEvidenceImage[] };
+        return body as { images: FarmerEvidenceImage[]; showcase_image_assigned?: boolean };
       })
-      .then((body) => { if (!cancelled) setFarmerImages(body.images || []); })
+      .then((body) => {
+        if (!cancelled) {
+          setFarmerImages(body.images || []);
+          if (body.showcase_image_assigned) {
+            setPinnedFarmerIds((current) => current.includes(selectedFarmerId) ? current : [...current, selectedFarmerId]);
+          }
+        }
+      })
       .catch((error) => { if (!cancelled) setFarmerImagesError(error instanceof Error ? error.message : 'Could not load farmer images.'); })
       .finally(() => { if (!cancelled) setFarmerImagesLoading(false); });
     return () => { cancelled = true; };
@@ -675,6 +710,12 @@ export function NetworkGraphPanel({
                     {(nodeKind === 'assessor') && <AlertTriangle className="h-4 w-4" style={{ color: iconColor }} />}
                     {(nodeKind === 'zone' || nodeKind === 'farmland') && <MapPin className="h-4 w-4" style={{ color: iconColor }} />}
                   </g>
+                  {nodeKind === 'farmer' && pinnedFarmerIds.includes(node.id) && (
+                    <g transform="translate(13, -20)" className="pointer-events-none">
+                      <circle r="8" fill="var(--ag-primary)" />
+                      <PinIcon x={-4} y={-4} width={8} height={8} color="var(--ag-panel)" />
+                    </g>
+                  )}
 
                   {/* Node Label Below */}
                   {showLabels && (
@@ -748,7 +789,12 @@ export function NetworkGraphPanel({
                 <h3 className="mt-1 truncate font-heading text-lg font-semibold">{selectedFarmer?.farmerName || selectedFarmerId}</h3>
                 <p className="mt-0.5 truncate font-mono text-[10px] text-app-muted">{selectedFarmerId}</p>
               </div>
-              <button type="button" onClick={() => setSelectedFarmerId(null)} className="rounded-lg border border-app-line p-2 text-app-muted hover:bg-app-panel-soft hover:text-app-ink" aria-label="Close farmer profile"><X size={16} /></button>
+              <div className="flex shrink-0 items-center gap-2">
+                <button type="button" onClick={() => toggleFarmerPin(selectedFarmerId)} className={`flex items-center gap-1.5 rounded-lg border px-2.5 py-2 text-[11px] font-medium ${pinnedFarmerIds.includes(selectedFarmerId) ? 'border-app-primary bg-app-primary-soft text-app-primary' : 'border-app-line text-app-muted hover:bg-app-panel-soft hover:text-app-ink'}`} aria-label={pinnedFarmerIds.includes(selectedFarmerId) ? 'Unpin farmer' : 'Pin farmer'}>
+                  <PinIcon size={13} />{pinnedFarmerIds.includes(selectedFarmerId) ? 'Pinned' : 'Pin farmer'}
+                </button>
+                <button type="button" onClick={() => setSelectedFarmerId(null)} className="rounded-lg border border-app-line p-2 text-app-muted hover:bg-app-panel-soft hover:text-app-ink" aria-label="Close farmer profile"><X size={16} /></button>
+              </div>
             </header>
             <div className="flex border-b border-app-line px-4">
               {(['overview', 'images'] as const).map((tab) => (
@@ -776,12 +822,22 @@ export function NetworkGraphPanel({
                 </div>
               ) : (
                 <div className="space-y-3">
-                  <div className="flex items-start gap-2 rounded-xl border border-app-line bg-app-canvas p-3 text-[11px] leading-4 text-app-muted"><ImageIcon size={15} className="mt-0.5 shrink-0 text-app-primary" /><p>Images uploaded with this portfolio, grouped by claim. These are claim evidence files from the current dataset.</p></div>
+                  <div className="flex items-start gap-2 rounded-xl border border-app-line bg-app-canvas p-3 text-[11px] leading-4 text-app-muted"><ImageIcon size={15} className="mt-0.5 shrink-0 text-app-primary" /><p>Uploaded claim images are shown alongside an illustrative crop-health sample. The sample is assigned by fraud-risk band for this showcase, not inferred from that score or uploaded by the farmer.</p></div>
                   {farmerImagesLoading && <div className="flex items-center gap-2 py-6 text-xs text-app-muted"><Loader2 size={15} className="animate-spin" />Loading uploaded images…</div>}
                   {farmerImagesError && !farmerImagesLoading && <p className="rounded-lg bg-app-review-soft p-3 text-xs text-app-review">{farmerImagesError}</p>}
                   {!farmerImagesLoading && !farmerImagesError && farmerImages.length === 0 && <div className="rounded-xl border border-dashed border-app-line p-6 text-center"><ImageIcon size={22} className="mx-auto text-app-muted" /><p className="mt-2 text-sm font-medium">No images uploaded</p><p className="mt-1 text-xs text-app-muted">No claim images were included for this farmer in the active dataset.</p></div>}
                   <div className="grid grid-cols-2 gap-3">
-                    {farmerImages.map((image) => <figure key={image.claim_id} className="overflow-hidden rounded-xl border border-app-line bg-app-canvas"><img src={`${API_BASE_URL}${image.image_url}`} alt={`Evidence for claim ${image.claim_id}`} className="aspect-square w-full object-cover" loading="lazy" /><figcaption className="p-2"><p className="truncate font-mono text-[10px]">{image.claim_id}</p><p className="truncate text-[10px] text-app-muted">{image.crop_type}</p></figcaption></figure>)}
+                    {farmerImages.map((image) => {
+                      const isShowcase = image.source === 'risk_banded_showcase_sample';
+                      return <figure key={image.claim_id || image.image_url} className="overflow-hidden rounded-xl border border-app-line bg-app-canvas">
+                        <img src={`${API_BASE_URL}${image.image_url}`} alt={isShowcase ? `${image.crop_type} showcase sample: ${image.status}, ${image.condition}` : `Evidence for claim ${image.claim_id}`} className="aspect-square w-full object-cover" loading="lazy" />
+                        <figcaption className="space-y-1 p-2">
+                          <p className="truncate text-[10px] font-semibold">{isShowcase ? 'Risk-banded showcase sample' : `Claim ${image.claim_id}`}</p>
+                          <p className="truncate text-[10px] text-app-muted">{image.crop_type}{image.condition ? ` · ${image.condition}` : ''}</p>
+                          {isShowcase && <p className={`text-[10px] font-medium ${image.status === 'Healthy' ? 'text-app-safe' : 'text-app-review'}`}>CV sample: {image.status} · {Math.round((image.confidence || 0) * 100)}% class confidence</p>}
+                        </figcaption>
+                      </figure>;
+                    })}
                   </div>
                 </div>
               )}
