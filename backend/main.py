@@ -398,6 +398,75 @@ def get_dataset_status():
     }
 
 
+def _active_portfolio_dir() -> Path:
+    """Resolve the in-memory active dataset to a directory within uploads."""
+    dataset_id = ACTIVE_DATASET.get("dataset_id")
+    if not dataset_id or not str(dataset_id).isalnum():
+        raise HTTPException(status_code=404, detail="No analyzed portfolio is active.")
+    root = DATASET_UPLOAD_ROOT.resolve()
+    dataset_dir = (root / str(dataset_id)).resolve()
+    if not dataset_dir.is_relative_to(root) or not dataset_dir.is_dir():
+        raise HTTPException(status_code=404, detail="The active portfolio files are unavailable.")
+    return dataset_dir
+
+
+@app.get("/farmers/{farmer_id}/images", tags=["Farmers"])
+def get_farmer_claim_images(farmer_id: str):
+    """List uploaded claim evidence images associated with an active portfolio farmer."""
+    dataset_dir = _active_portfolio_dir()
+    claims_path = dataset_dir / "claims.csv"
+    manifest_path = dataset_dir / "image_manifest.csv"
+    if not claims_path.is_file() or not manifest_path.is_file():
+        return {"farmer_id": farmer_id, "images": []}
+
+    claims = pd.read_csv(claims_path, dtype=str, keep_default_na=False)
+    manifest = pd.read_csv(manifest_path, dtype=str, keep_default_na=False)
+    farmer_claims = claims.loc[claims["farmer_id"].astype(str) == farmer_id]
+    if farmer_claims.empty:
+        raise HTTPException(status_code=404, detail="Farmer is not part of the active portfolio.")
+    claim_ids = set(farmer_claims["claim_id"].astype(str))
+    images = []
+    if {"claim_id", "image_path"}.issubset(manifest.columns):
+        for row in manifest.loc[manifest["claim_id"].astype(str).isin(claim_ids)].itertuples(index=False):
+            claim_id = str(row.claim_id)
+            image_path = Path(str(row.image_path).replace("\\", "/"))
+            candidate = (dataset_dir / image_path).resolve()
+            image_root = (dataset_dir / "images").resolve()
+            if image_path.is_absolute() or not candidate.is_relative_to(image_root) or not candidate.is_file():
+                continue
+            claim = farmer_claims.loc[farmer_claims["claim_id"].astype(str) == claim_id].iloc[0]
+            images.append({
+                "claim_id": claim_id,
+                "crop_type": str(claim.get("crop_type", "")),
+                "image_url": f"/farmers/{farmer_id}/images/{claim_id}",
+            })
+    return {"farmer_id": farmer_id, "images": images}
+
+
+@app.get("/farmers/{farmer_id}/images/{claim_id}", tags=["Farmers"])
+def get_farmer_claim_image(farmer_id: str, claim_id: str):
+    """Serve a farmer image only when both IDs match the active portfolio manifest."""
+    dataset_dir = _active_portfolio_dir()
+    claims_path = dataset_dir / "claims.csv"
+    manifest_path = dataset_dir / "image_manifest.csv"
+    if not claims_path.is_file() or not manifest_path.is_file():
+        raise HTTPException(status_code=404, detail="No uploaded image is available for this farmer.")
+    claims = pd.read_csv(claims_path, dtype=str, keep_default_na=False)
+    matches = claims.loc[(claims["farmer_id"].astype(str) == farmer_id) & (claims["claim_id"].astype(str) == claim_id)]
+    if matches.empty:
+        raise HTTPException(status_code=404, detail="Claim does not belong to this farmer.")
+    manifest = pd.read_csv(manifest_path, dtype=str, keep_default_na=False)
+    image_rows = manifest.loc[manifest["claim_id"].astype(str) == claim_id]
+    if image_rows.empty or "image_path" not in image_rows.columns:
+        raise HTTPException(status_code=404, detail="No uploaded image is available for this claim.")
+    image_path = Path(str(image_rows.iloc[0]["image_path"]).replace("\\", "/"))
+    candidate = (dataset_dir / image_path).resolve()
+    image_root = (dataset_dir / "images").resolve()
+    if image_path.is_absolute() or not candidate.is_relative_to(image_root) or not candidate.is_file():
+        raise HTTPException(status_code=404, detail="Uploaded image was not found.")
+    return FileResponse(candidate)
+
+
 @app.get("/cv-health/demo", tags=["Computer Vision"])
 def get_crop_health_demo():
     """Return held-out ICAR rice/maize health predictions for demo farmer cards."""

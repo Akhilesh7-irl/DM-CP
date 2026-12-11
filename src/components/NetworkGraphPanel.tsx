@@ -11,9 +11,13 @@ import {
   RotateCcw,
   Eye,
   Loader2,
+  Image as ImageIcon,
+  X,
 } from 'lucide-react';
 
 const API_BASE_URL = import.meta.env.VITE_API_BASE_URL || 'http://localhost:8000';
+
+type FarmerEvidenceImage = { claim_id: string; crop_type: string; image_url: string };
 
 /**
  * Deterministic string hash for position seeding (no Math.random)
@@ -113,6 +117,11 @@ export function NetworkGraphPanel({
   const [hoveredNodeId, setHoveredNodeId] = useState<string | null>(null);
   const [hoveredEdge, setHoveredEdge] = useState<any>(null);
   const [selectedNodeId, setSelectedNodeId] = useState<string | null>(null);
+  const [selectedFarmerId, setSelectedFarmerId] = useState<string | null>(null);
+  const [farmerTab, setFarmerTab] = useState<'overview' | 'images'>('overview');
+  const [farmerImages, setFarmerImages] = useState<FarmerEvidenceImage[]>([]);
+  const [farmerImagesLoading, setFarmerImagesLoading] = useState(false);
+  const [farmerImagesError, setFarmerImagesError] = useState('');
 
   // Viewport zoom & pan
   const [showAnomalousOnly, setShowAnomalousOnly] = useState(false);
@@ -161,6 +170,30 @@ export function NetworkGraphPanel({
   // Claim at the center, farmer/assessor/zone in an inner ring,
   // other claims in an outer ring, positions seeded from node IDs, NO Math.random.
   const activeGraph = propGraph ?? networkGraph;
+  const portfolioClaims = claimsContext?.state?.claims ?? [];
+  const selectedFarmerClaims = useMemo(
+    () => portfolioClaims.filter((claim: any) => claim.metadata.farmerId === selectedFarmerId),
+    [portfolioClaims, selectedFarmerId]
+  );
+  const selectedFarmer = selectedFarmerClaims[0]?.metadata;
+
+  useEffect(() => {
+    if (!selectedFarmerId) return;
+    let cancelled = false;
+    setFarmerImagesLoading(true);
+    setFarmerImagesError('');
+    setFarmerImages([]);
+    fetch(`${API_BASE_URL}/farmers/${encodeURIComponent(selectedFarmerId)}/images`)
+      .then(async (response) => {
+        const body = await response.json();
+        if (!response.ok) throw new Error(body.detail || `Could not load farmer images (${response.status}).`);
+        return body as { images: FarmerEvidenceImage[] };
+      })
+      .then((body) => { if (!cancelled) setFarmerImages(body.images || []); })
+      .catch((error) => { if (!cancelled) setFarmerImagesError(error instanceof Error ? error.message : 'Could not load farmer images.'); })
+      .finally(() => { if (!cancelled) setFarmerImagesLoading(false); });
+    return () => { cancelled = true; };
+  }, [selectedFarmerId]);
 
   const { nodes, edges, nodePositions } = useMemo(() => {
     if (!activeGraph || !activeGraph.nodes || activeGraph.nodes.length === 0) {
@@ -608,6 +641,10 @@ export function NetworkGraphPanel({
                     if ((node.kind === 'claim' || node.type === 'claim') && selectClaim) {
                       selectClaim(node.id);
                     }
+                    if (node.kind === 'farmer' || node.type === 'farmer') {
+                      setSelectedFarmerId(node.id);
+                      setFarmerTab('overview');
+                    }
                   }}
                   className="cursor-pointer"
                 >
@@ -701,6 +738,55 @@ export function NetworkGraphPanel({
               )}
             </div>
           </div>
+        )}
+
+        {selectedFarmerId && (
+          <section className="absolute inset-3 z-30 flex flex-col overflow-hidden rounded-2xl border border-app-line bg-app-panel text-app-ink shadow-2xl" aria-label="Farmer profile">
+            <header className="flex items-start justify-between gap-3 border-b border-app-line px-4 py-4">
+              <div className="min-w-0">
+                <p className="font-mono text-[10px] uppercase tracking-wider text-app-muted">Farmer profile</p>
+                <h3 className="mt-1 truncate font-heading text-lg font-semibold">{selectedFarmer?.farmerName || selectedFarmerId}</h3>
+                <p className="mt-0.5 truncate font-mono text-[10px] text-app-muted">{selectedFarmerId}</p>
+              </div>
+              <button type="button" onClick={() => setSelectedFarmerId(null)} className="rounded-lg border border-app-line p-2 text-app-muted hover:bg-app-panel-soft hover:text-app-ink" aria-label="Close farmer profile"><X size={16} /></button>
+            </header>
+            <div className="flex border-b border-app-line px-4">
+              {(['overview', 'images'] as const).map((tab) => (
+                <button key={tab} type="button" onClick={() => setFarmerTab(tab)} className={`border-b-2 px-3 py-2.5 text-xs font-semibold capitalize ${farmerTab === tab ? 'border-app-primary text-app-primary' : 'border-transparent text-app-muted hover:text-app-ink'}`}>
+                  {tab === 'images' ? `Uploaded images${farmerImages.length ? ` (${farmerImages.length})` : ''}` : 'Overview'}
+                </button>
+              ))}
+            </div>
+            <div className="min-h-0 flex-1 overflow-y-auto p-4">
+              {farmerTab === 'overview' ? (
+                <div className="space-y-4">
+                  <div className="grid grid-cols-2 gap-2">
+                    <div className="rounded-xl border border-app-line bg-app-canvas p-3"><p className="text-[10px] uppercase tracking-wide text-app-muted">District</p><p className="mt-1 text-sm font-medium">{selectedFarmer?.parcel?.district || '—'}</p></div>
+                    <div className="rounded-xl border border-app-line bg-app-canvas p-3"><p className="text-[10px] uppercase tracking-wide text-app-muted">Land holding</p><p className="mt-1 text-sm font-medium">{selectedFarmer?.parcel?.insuredAcres ?? '—'} acres</p></div>
+                    <div className="rounded-xl border border-app-line bg-app-canvas p-3"><p className="text-[10px] uppercase tracking-wide text-app-muted">Linked claims</p><p className="mt-1 text-sm font-medium">{selectedFarmerClaims.length}</p></div>
+                    <div className="rounded-xl border border-app-line bg-app-canvas p-3"><p className="text-[10px] uppercase tracking-wide text-app-muted">Crops</p><p className="mt-1 truncate text-sm font-medium">{[...new Set(selectedFarmerClaims.map((claim: any) => claim.metadata.cropType))].join(', ') || '—'}</p></div>
+                  </div>
+                  <div className="rounded-xl border border-app-line bg-app-canvas p-3">
+                    <p className="mb-2 text-[10px] font-semibold uppercase tracking-wide text-app-muted">Related claims</p>
+                    <div className="max-h-44 space-y-1 overflow-y-auto">
+                      {selectedFarmerClaims.map((claim: any) => <button key={claim.metadata.claimId} type="button" onClick={() => selectClaim?.(claim.metadata.claimId)} className="flex w-full items-center justify-between gap-2 rounded-lg px-2 py-2 text-left text-xs hover:bg-app-panel-soft"><span className="font-mono">{claim.metadata.claimId}</span><span className="truncate text-app-muted">{claim.metadata.cropType}</span></button>)}
+                      {!selectedFarmerClaims.length && <p className="text-xs text-app-muted">No claims for this farmer in the current view.</p>}
+                    </div>
+                  </div>
+                </div>
+              ) : (
+                <div className="space-y-3">
+                  <div className="flex items-start gap-2 rounded-xl border border-app-line bg-app-canvas p-3 text-[11px] leading-4 text-app-muted"><ImageIcon size={15} className="mt-0.5 shrink-0 text-app-primary" /><p>Images uploaded with this portfolio, grouped by claim. These are claim evidence files from the current dataset.</p></div>
+                  {farmerImagesLoading && <div className="flex items-center gap-2 py-6 text-xs text-app-muted"><Loader2 size={15} className="animate-spin" />Loading uploaded images…</div>}
+                  {farmerImagesError && !farmerImagesLoading && <p className="rounded-lg bg-app-review-soft p-3 text-xs text-app-review">{farmerImagesError}</p>}
+                  {!farmerImagesLoading && !farmerImagesError && farmerImages.length === 0 && <div className="rounded-xl border border-dashed border-app-line p-6 text-center"><ImageIcon size={22} className="mx-auto text-app-muted" /><p className="mt-2 text-sm font-medium">No images uploaded</p><p className="mt-1 text-xs text-app-muted">No claim images were included for this farmer in the active dataset.</p></div>}
+                  <div className="grid grid-cols-2 gap-3">
+                    {farmerImages.map((image) => <figure key={image.claim_id} className="overflow-hidden rounded-xl border border-app-line bg-app-canvas"><img src={`${API_BASE_URL}${image.image_url}`} alt={`Evidence for claim ${image.claim_id}`} className="aspect-square w-full object-cover" loading="lazy" /><figcaption className="p-2"><p className="truncate font-mono text-[10px]">{image.claim_id}</p><p className="truncate text-[10px] text-app-muted">{image.crop_type}</p></figcaption></figure>)}
+                  </div>
+                </div>
+              )}
+            </div>
+          </section>
         )}
       </div>
 
