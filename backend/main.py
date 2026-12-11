@@ -412,35 +412,17 @@ def _active_portfolio_dir() -> Path:
 
 @app.get("/farmers/{farmer_id}/images", tags=["Farmers"])
 def get_farmer_claim_images(farmer_id: str):
-    """List uploaded claim evidence and risk-banded crop-health showcase samples."""
+    """List Rice/Maize crop-health samples assigned to a demo farmer profile."""
     dataset_dir = _active_portfolio_dir()
     claims_path = dataset_dir / "claims.csv"
-    manifest_path = dataset_dir / "image_manifest.csv"
-    if not claims_path.is_file() or not manifest_path.is_file():
+    if not claims_path.is_file():
         return {"farmer_id": farmer_id, "images": []}
 
     claims = pd.read_csv(claims_path, dtype=str, keep_default_na=False)
-    manifest = pd.read_csv(manifest_path, dtype=str, keep_default_na=False)
     farmer_claims = claims.loc[claims["farmer_id"].astype(str) == farmer_id]
     if farmer_claims.empty:
         raise HTTPException(status_code=404, detail="Farmer is not part of the active portfolio.")
-    claim_ids = set(farmer_claims["claim_id"].astype(str))
     images = []
-    if {"claim_id", "image_path"}.issubset(manifest.columns):
-        for row in manifest.loc[manifest["claim_id"].astype(str).isin(claim_ids)].itertuples(index=False):
-            claim_id = str(row.claim_id)
-            image_path = Path(str(row.image_path).replace("\\", "/"))
-            candidate = (dataset_dir / image_path).resolve()
-            image_root = (dataset_dir / "images").resolve()
-            if image_path.is_absolute() or not candidate.is_relative_to(image_root) or not candidate.is_file():
-                continue
-            claim = farmer_claims.loc[farmer_claims["claim_id"].astype(str) == claim_id].iloc[0]
-            images.append({
-                "claim_id": claim_id,
-                "crop_type": str(claim.get("crop_type", "")),
-                "image_url": f"/farmers/{farmer_id}/images/{claim_id}",
-                "source": "uploaded_claim_image",
-            })
 
     farmer_scores = [
         float(claim.get("risk_score", 0.0))

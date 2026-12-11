@@ -22,7 +22,7 @@ type FarmerEvidenceImage = {
   claim_id: string | null;
   crop_type: string;
   image_url: string;
-  source: 'uploaded_claim_image' | 'risk_banded_showcase_sample';
+  source: 'risk_banded_showcase_sample';
   status?: string;
   condition?: string;
   confidence?: number;
@@ -799,7 +799,7 @@ export function NetworkGraphPanel({
             <div className="flex border-b border-app-line px-4">
               {(['overview', 'images'] as const).map((tab) => (
                 <button key={tab} type="button" onClick={() => setFarmerTab(tab)} className={`border-b-2 px-3 py-2.5 text-xs font-semibold capitalize ${farmerTab === tab ? 'border-app-primary text-app-primary' : 'border-transparent text-app-muted hover:text-app-ink'}`}>
-                  {tab === 'images' ? `Uploaded images${farmerImages.length ? ` (${farmerImages.length})` : ''}` : 'Overview'}
+                  {tab === 'images' ? `Crop images${farmerImages.length ? ` (${farmerImages.length})` : ''}` : 'Overview'}
                 </button>
               ))}
             </div>
@@ -822,19 +822,18 @@ export function NetworkGraphPanel({
                 </div>
               ) : (
                 <div className="space-y-3">
-                  <div className="flex items-start gap-2 rounded-xl border border-app-line bg-app-canvas p-3 text-[11px] leading-4 text-app-muted"><ImageIcon size={15} className="mt-0.5 shrink-0 text-app-primary" /><p>Uploaded claim images are shown alongside an illustrative crop-health sample. The sample is assigned by fraud-risk band for this showcase, not inferred from that score or uploaded by the farmer.</p></div>
+                  <div className="flex items-start gap-2 rounded-xl border border-app-line bg-app-canvas p-3 text-[11px] leading-4 text-app-muted"><ImageIcon size={15} className="mt-0.5 shrink-0 text-app-primary" /><p>Rice and maize photos from the crop-health dataset only. Samples are assigned to demo farmer profiles by fraud-risk band for presentation; they are not farmer uploads, and fraud risk does not predict crop disease.</p></div>
                   {farmerImagesLoading && <div className="flex items-center gap-2 py-6 text-xs text-app-muted"><Loader2 size={15} className="animate-spin" />Loading uploaded images…</div>}
                   {farmerImagesError && !farmerImagesLoading && <p className="rounded-lg bg-app-review-soft p-3 text-xs text-app-review">{farmerImagesError}</p>}
-                  {!farmerImagesLoading && !farmerImagesError && farmerImages.length === 0 && <div className="rounded-xl border border-dashed border-app-line p-6 text-center"><ImageIcon size={22} className="mx-auto text-app-muted" /><p className="mt-2 text-sm font-medium">No images uploaded</p><p className="mt-1 text-xs text-app-muted">No claim images were included for this farmer in the active dataset.</p></div>}
+                  {!farmerImagesLoading && !farmerImagesError && farmerImages.length === 0 && <div className="rounded-xl border border-dashed border-app-line p-6 text-center"><ImageIcon size={22} className="mx-auto text-app-muted" /><p className="mt-2 text-sm font-medium">No crop sample available</p><p className="mt-1 text-xs text-app-muted">Prepare the Rice/Maize crop-health showcase to display its dataset photos here.</p></div>}
                   <div className="grid grid-cols-2 gap-3">
                     {farmerImages.map((image) => {
-                      const isShowcase = image.source === 'risk_banded_showcase_sample';
                       return <figure key={image.claim_id || image.image_url} className="overflow-hidden rounded-xl border border-app-line bg-app-canvas">
-                        <img src={`${API_BASE_URL}${image.image_url}`} alt={isShowcase ? `${image.crop_type} showcase sample: ${image.status}, ${image.condition}` : `Evidence for claim ${image.claim_id}`} className="aspect-square w-full object-cover" loading="lazy" />
+                        <img src={`${API_BASE_URL}${image.image_url}`} alt={`${image.crop_type} crop-health dataset sample: ${image.status}, ${image.condition}`} className="aspect-square w-full object-cover" loading="lazy" />
                         <figcaption className="space-y-1 p-2">
-                          <p className="truncate text-[10px] font-semibold">{isShowcase ? 'Risk-banded showcase sample' : `Claim ${image.claim_id}`}</p>
+                          <p className="truncate text-[10px] font-semibold">Rice/Maize dataset sample</p>
                           <p className="truncate text-[10px] text-app-muted">{image.crop_type}{image.condition ? ` · ${image.condition}` : ''}</p>
-                          {isShowcase && <p className={`text-[10px] font-medium ${image.status === 'Healthy' ? 'text-app-safe' : 'text-app-review'}`}>CV sample: {image.status} · {Math.round((image.confidence || 0) * 100)}% class confidence</p>}
+                          <p className={`text-[10px] font-medium ${image.status === 'Healthy' ? 'text-app-safe' : 'text-app-review'}`}>CV sample: {image.status} · {Math.round((image.confidence || 0) * 100)}% class confidence</p>
                         </figcaption>
                       </figure>;
                     })}
