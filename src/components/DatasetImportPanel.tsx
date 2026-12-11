@@ -1,5 +1,5 @@
 import { useRef, useState } from 'react';
-import { ArrowRight, CheckCircle2, CircleAlert, FileUp, LoaderCircle, UploadCloud } from 'lucide-react';
+import { ArrowRight, CheckCircle2, CircleAlert, FileUp, LoaderCircle, PackageCheck, UploadCloud } from 'lucide-react';
 
 const API_BASE_URL = import.meta.env.VITE_API_BASE_URL || 'http://localhost:8000';
 
@@ -51,6 +51,7 @@ export function DatasetImportPanel({ onOpenDashboard }: { onOpenDashboard: () =>
     reports_file: null, claim_images_file: null,
   });
   const [busy, setBusy] = useState(false);
+  const [usingBundledSample, setUsingBundledSample] = useState(false);
   const [error, setError] = useState('');
   const [result, setResult] = useState<AnalyzeResult | null>(null);
   const [dragging, setDragging] = useState<keyof DatasetFiles | null>(null);
@@ -75,6 +76,7 @@ export function DatasetImportPanel({ onOpenDashboard }: { onOpenDashboard: () =>
   const analyze = async () => {
     if (REQUIRED_FILE_FIELDS.some(({ key }) => !files[key])) return;
     setBusy(true);
+    setUsingBundledSample(false);
     setError('');
     setResult(null);
     const form = new FormData();
@@ -88,6 +90,24 @@ export function DatasetImportPanel({ onOpenDashboard }: { onOpenDashboard: () =>
       setError(cause instanceof Error ? cause.message : 'Could not analyze the uploaded dataset.');
     } finally {
       setBusy(false);
+    }
+  };
+
+  const analyzeBundledSample = async () => {
+    setBusy(true);
+    setUsingBundledSample(true);
+    setError('');
+    setResult(null);
+    try {
+      const response = await fetch(`${API_BASE_URL}/datasets/analyze-sample`, { method: 'POST' });
+      const body = await response.json();
+      if (!response.ok) throw new Error(body.detail || `Sample analysis failed (${response.status})`);
+      setResult(body as AnalyzeResult);
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : 'Could not analyze the bundled sample dataset.');
+    } finally {
+      setBusy(false);
+      setUsingBundledSample(false);
     }
   };
 
@@ -107,6 +127,25 @@ export function DatasetImportPanel({ onOpenDashboard }: { onOpenDashboard: () =>
             </p>
           </div>
         </div>
+
+        <section className="flex flex-wrap items-center justify-between gap-4 rounded-2xl border border-app-safe/25 bg-app-panel p-5 shadow-sm">
+          <div className="flex min-w-[240px] flex-1 items-start gap-3">
+            <div className="rounded-xl bg-app-safe-soft p-2.5 text-app-safe"><PackageCheck size={18} /></div>
+            <div>
+              <h3 className="font-heading text-sm font-semibold text-app-ink">Bundled sample is ready</h3>
+              <p className="mt-1 max-w-2xl text-xs leading-5 text-app-muted">Load the included 2,500-claim portfolio with its NLP reports and CV demo images directly from the project. No file browsing needed. The dashboard still starts empty after a backend restart; click when you’re ready to load the sample.</p>
+            </div>
+          </div>
+          <button
+            type="button"
+            onClick={() => { void analyzeBundledSample(); }}
+            disabled={busy}
+            className="inline-flex items-center gap-2 rounded-xl bg-app-safe px-4 py-2.5 text-xs font-semibold text-white transition-opacity disabled:cursor-wait disabled:opacity-60"
+          >
+            {busy && usingBundledSample ? <LoaderCircle size={14} className="animate-spin" /> : <FileUp size={14} />}
+            {busy && usingBundledSample ? 'Training sample portfolio…' : 'Load bundled sample'}
+          </button>
+        </section>
 
         <section className="rounded-2xl border border-app-line bg-app-panel p-5 shadow-sm">
           <div className="mb-4 flex items-center justify-between gap-3">

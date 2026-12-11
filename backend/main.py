@@ -580,6 +580,39 @@ async def analyze_uploaded_dataset(
     }
 
 
+@app.post("/datasets/analyze-sample", tags=["Dataset"])
+async def analyze_bundled_sample_dataset():
+    """Analyze repository-bundled sample inputs without browser file picking."""
+    core_archive = PROJECT_ROOT / "agriguard_sample_import.zip"
+    reports_path = PROJECT_ROOT / "sample_multimodal_inputs_cv_final" / "reports.csv"
+    images_path = PROJECT_ROOT / "sample_multimodal_inputs_cv_final" / "claim_images.zip"
+    if not core_archive.is_file() or not reports_path.is_file() or not images_path.is_file():
+        raise HTTPException(status_code=503, detail="The bundled sample dataset files are not available in this checkout.")
+
+    try:
+        with zipfile.ZipFile(core_archive) as archive:
+            required_names = ("claims.csv", "farmers.csv", "assessors.csv", "weather_zones.csv")
+            missing = [name for name in required_names if name not in archive.namelist()]
+            if missing:
+                raise ValueError(f"Sample archive is missing: {', '.join(missing)}")
+            csv_uploads = {
+                name: UploadFile(filename=name, file=io.BytesIO(archive.read(name)))
+                for name in required_names
+            }
+    except (zipfile.BadZipFile, OSError, ValueError) as exc:
+        raise HTTPException(status_code=500, detail=f"Could not read bundled sample CSVs: {exc}") from exc
+
+    log_dataset_progress("Bundled sample requested: 2,500-claim portfolio with optional NLP reports and CV images.")
+    return await analyze_uploaded_dataset(
+        claims_file=csv_uploads["claims.csv"],
+        farmers_file=csv_uploads["farmers.csv"],
+        assessors_file=csv_uploads["assessors.csv"],
+        weather_zones_file=csv_uploads["weather_zones.csv"],
+        reports_file=UploadFile(filename="reports.csv", file=io.BytesIO(reports_path.read_bytes())),
+        claim_images_file=UploadFile(filename="claim_images.zip", file=io.BytesIO(images_path.read_bytes())),
+    )
+
+
 @app.get(
     "/claims",
     response_model=List[ClaimSummary],

@@ -48,7 +48,9 @@ Open the Vite address shown in the terminal. The API is available at `http://loc
 
 ## Import another dataset
 
-Choose **Import Dataset** in the dashboard and provide four required CSV files:
+The Import Dataset page includes **Load bundled sample**. Click it to analyze the repository's 2,500-claim sample together with its reports and images; there is no need to browse for the files. The API still starts with an empty portfolio each time it restarts, so the sample is loaded only when requested.
+
+To use your own data, choose **Import Dataset** in the dashboard and provide four required CSV files:
 
 - `claims.csv`: `claim_id`, `farmer_id`, `assessor_id`, `zone_id`, `crop_type`, `claimed_damage_pct`, `claimed_payout_amount`, and `is_fraud`.
 - `farmers.csv`: `farmer_id`, `name`, `district`, and `land_holding_acres`.
