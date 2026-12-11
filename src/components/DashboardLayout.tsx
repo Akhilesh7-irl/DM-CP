@@ -29,11 +29,13 @@ import {
   Moon,
   Upload,
   BookOpenCheck,
+  Leaf,
 } from 'lucide-react';
 import { NetworkGraphPanel } from './NetworkGraphPanel';
 import { AnalyticsPanel } from './AnalyticsPanel';
 import { DatasetImportPanel } from './DatasetImportPanel';
 import { InferenceLawsPanel } from './InferenceLawsPanel';
+import { CropHealthDemoPanel } from './CropHealthDemoPanel';
 
 
 
@@ -55,7 +57,7 @@ export function DashboardLayout() {
     refetchClaims,
   } = useClaims();
 
-  const [activeTab, setActiveTab] = useState<'claims' | 'analytics' | 'network' | 'import' | 'laws'>('claims');
+  const [activeTab, setActiveTab] = useState<'claims' | 'analytics' | 'network' | 'import' | 'laws' | 'cvHealth'>('claims');
   const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
   const [theme, setTheme] = useState<'light' | 'dark'>(() => {
     if (typeof window === 'undefined') return 'light';
@@ -177,6 +179,18 @@ export function DashboardLayout() {
             >
               <Layers size={16} className={activeTab === 'analytics' ? 'text-[#B8E3C2]' : 'text-[#ABD9BD]'} />
               {!sidebarCollapsed && <span className="dashboard-sidebar-label">Portfolio Analytics</span>}
+            </button>
+
+            <button
+              onClick={() => { setActiveTab('cvHealth'); toggleDetailPanel(false); toggleNetworkPanel(false); }}
+              className={`flex w-full items-center gap-3 rounded-xl px-3 py-2.5 text-[12px] font-medium transition-colors ${
+                activeTab === 'cvHealth'
+                  ? 'bg-white/10 text-white shadow-sm ring-1 ring-white/10'
+                  : 'text-white/65 hover:bg-white/5 hover:text-white'
+              }`}
+            >
+              <Leaf size={16} className={activeTab === 'cvHealth' ? 'text-[#B8E3C2]' : 'text-[#ABD9BD]'} />
+              {!sidebarCollapsed && <span className="dashboard-sidebar-label">Crop Health CV</span>}
             </button>
 
             <button
@@ -329,7 +343,9 @@ export function DashboardLayout() {
           </div>
         </header>
 
-        {activeTab === 'analytics' ? <AnalyticsPanel claims={filteredClaims} /> : activeTab === 'import' ? (
+        {activeTab === 'analytics' ? <AnalyticsPanel claims={filteredClaims} /> : activeTab === 'cvHealth' ? (
+          <CropHealthDemoPanel />
+        ) : activeTab === 'import' ? (
           <DatasetImportPanel onOpenDashboard={() => { void openImportedPortfolio(); }} />
         ) : activeTab === 'laws' ? (
           <InferenceLawsPanel />

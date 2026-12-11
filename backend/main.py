@@ -34,6 +34,7 @@ from typing import List
 import pandas as pd
 from fastapi import FastAPI, HTTPException, UploadFile, File, status
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import FileResponse
 from starlette.concurrency import run_in_threadpool
 
 # Use Uvicorn's configured terminal handler so dataset progress is visible next
@@ -395,6 +396,41 @@ def get_dataset_status():
         **ACTIVE_DATASET,
         "claims_count": len(MOCK_CLAIMS_RAW),
     }
+
+
+@app.get("/cv-health/demo", tags=["Computer Vision"])
+def get_crop_health_demo():
+    """Return held-out ICAR rice/maize health predictions for demo farmer cards."""
+    results_path = DATASET_UPLOAD_ROOT / "cv_health_demo" / "results.json"
+    if not results_path.is_file():
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail="Crop-health demo model is not prepared. Run scripts/train_crop_health_demo.py with the Rice_and_Maize_Dataset.zip archive.",
+        )
+    try:
+        with results_path.open("r", encoding="utf-8") as handle:
+            return json.load(handle)
+    except (OSError, json.JSONDecodeError) as exc:
+        raise HTTPException(status_code=500, detail="Crop-health demo results could not be read.") from exc
+
+
+@app.get("/cv-health/demo/images/{image_name}", tags=["Computer Vision"])
+def get_crop_health_demo_image(image_name: str):
+    """Serve only the small, selected demo images listed in results.json."""
+    demo_root = DATASET_UPLOAD_ROOT / "cv_health_demo"
+    results_path = demo_root / "results.json"
+    if not results_path.is_file() or Path(image_name).name != image_name:
+        raise HTTPException(status_code=404, detail="Crop-health demo image not found.")
+    try:
+        with results_path.open("r", encoding="utf-8") as handle:
+            results = json.load(handle)
+    except (OSError, json.JSONDecodeError) as exc:
+        raise HTTPException(status_code=500, detail="Crop-health demo results could not be read.") from exc
+    allowed_images = {item.get("image_name") for item in results.get("examples", [])}
+    image_path = demo_root / "images" / image_name
+    if image_name not in allowed_images or not image_path.is_file():
+        raise HTTPException(status_code=404, detail="Crop-health demo image not found.")
+    return FileResponse(image_path)
 
 
 @app.post("/datasets/analyze", tags=["Dataset"])
